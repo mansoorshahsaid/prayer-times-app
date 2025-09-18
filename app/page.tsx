@@ -2,11 +2,33 @@
 
 import React, { useState, useEffect, useRef } from "react";
 
+// Define type for prayer times
+type PrayerTimes = {
+  [key: string]: string; // e.g., Fajr: "05:00"
+};
+
+// Define type for city suggestions
+type Suggestion = {
+  city: string;
+  country: string;
+};
+
+// Type for Nominatim response
+type NominatimPlace = {
+  display_name: string;
+  address: {
+    city?: string;
+    town?: string;
+    village?: string;
+    country?: string;
+  };
+};
+
 export default function Home() {
   const [city, setCity] = useState("");
   const [country, setCountry] = useState("");
-  const [suggestions, setSuggestions] = useState<{ city: string; country: string }[]>([]);
-  const [prayerTimes, setPrayerTimes] = useState<any>(null);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [prayerTimes, setPrayerTimes] = useState<PrayerTimes | null>(null);
   const [method, setMethod] = useState("2"); // Default ISNA
   const [nextPrayer, setNextPrayer] = useState<{ name: string; time: string } | null>(null);
   const [timeUntilNext, setTimeUntilNext] = useState<string>("");
@@ -19,7 +41,7 @@ export default function Home() {
         `https://api.aladhan.com/v1/timingsByCity?city=${city}&country=${country}&method=${method}`
       )
         .then((res) => res.json())
-        .then((data) => setPrayerTimes(data.data.timings))
+        .then((data) => setPrayerTimes(data.data.timings as PrayerTimes))
         .catch((err) => console.error(err));
     }
   }, [city, country, method]);
@@ -34,10 +56,10 @@ export default function Home() {
       const res = await fetch(
         `https://nominatim.openstreetmap.org/search?city=${query}&format=json&addressdetails=1&limit=5`
       );
-      const data = await res.json();
-
+      const data: NominatimPlace[] = await res.json(); // ✅ typed instead of any
+  
       setSuggestions(
-        data.map((place: any) => {
+        data.map((place) => {
           const cityName =
             place.address.city ||
             place.address.town ||
@@ -60,7 +82,7 @@ export default function Home() {
     }, 400);
   };
 
-  const handleSelectSuggestion = (suggestion: { city: string; country: string }) => {
+  const handleSelectSuggestion = (suggestion: Suggestion) => {
     setCity(suggestion.city);
     setCountry(suggestion.country);
     setSuggestions([]);
@@ -75,20 +97,25 @@ export default function Home() {
     let next: { name: string; time: string } | null = null;
     let minDiff = Infinity;
 
-    Object.entries(prayerTimes).forEach(([name, time]: [string, string]) => {
-      const cleanTime = time.replace(/[^\d:]/g, "");
+    Object.entries(prayerTimes).forEach(([name, time]) => {
+      const timeStr = time; // already string
+      const cleanTime = timeStr.replace(/[^\d:]/g, "");
       const [hour, minute] = cleanTime.split(":").map(Number);
-      const prayerDate = new Date(`${today}T${hour.toString().padStart(2, "0")}:${minute.toString().padStart(2, "0")}:00`);
+      const prayerDate = new Date(
+        `${today}T${hour.toString().padStart(2, "0")}:${minute
+          .toString()
+          .padStart(2, "0")}:00`
+      );
       const diff = prayerDate.getTime() - now.getTime();
       if (diff > 0 && diff < minDiff) {
         minDiff = diff;
-        next = { name, time };
+        next = { name, time: timeStr };
       }
     });
 
     if (!next) {
-      next = { name: "Fajr", time: prayerTimes["Fajr"] };
-      const [hour, minute] = next.time.split(":").map(Number);
+      const fajrTime = prayerTimes["Fajr"];
+      const [hour, minute] = fajrTime.split(":").map(Number);
       const tomorrow = new Date(now);
       tomorrow.setDate(tomorrow.getDate() + 1);
       const prayerDate = new Date(
@@ -99,6 +126,7 @@ export default function Home() {
         minute
       );
       minDiff = prayerDate.getTime() - now.getTime();
+      next = { name: "Fajr", time: fajrTime };
     }
 
     setNextPrayer(next);
